@@ -432,10 +432,22 @@ elif st.session_state.pagina == "ia":
 
     # --- PESTAÑA 1: AUDIO ---
     with tab_voz:
-        audio_voz = st.audio_input("Toca el micrófono y dicta (ej: 'María Lanas, 2 soles de huevo fiado, 3 soles de arroz fiado'):")
+        if "audio_key" not in st.session_state:
+            st.session_state.audio_key = 0
+
+        audio_voz = st.audio_input(
+            "Toca el micrófono y dicta (ej: 'María Lanas, 2 soles de huevo fiado, 3 soles de arroz fiado'):",
+            key=f"grabador_{st.session_state.audio_key}"
+        )
         if audio_voz is not None:
-            if st.button("✨ Procesar audio con IA", use_container_width=True, type="primary"):
-                contenido_ia = types.Part.from_bytes(data=audio_voz.getvalue(), mime_type="audio/wav")
+            col_proc, col_borr = st.columns([3, 1])
+            with col_proc:
+                if st.button("✨ Procesar audio con IA", use_container_width=True, type="primary"):
+                    contenido_ia = types.Part.from_bytes(data=audio_voz.getvalue(), mime_type="audio/wav")
+            with col_borr:
+                if st.button("🗑️ Borrar", use_container_width=True):
+                    st.session_state.audio_key += 1
+                    st.rerun()
 
     # --- PESTAÑA 2: FOTO ---
     with tab_foto:
@@ -507,7 +519,10 @@ elif st.session_state.pagina == "ia":
                 client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
                 res = client.models.generate_content(model="gemini-3.5-flash-lite", contents=[prompt, contenido_ia])
                 texto = res.text.strip().replace("```json", "").replace("```", "").strip()
-                st.session_state["ventas_ia"] = json.loads(texto)
+                datos_leidos = json.loads(texto)
+                if not datos_leidos:
+                    st.warning("⚠️ No detecté ninguna venta en el audio o foto. Intenta dictar con monto y producto.")
+                st.session_state["ventas_ia"] = datos_leidos
             except Exception as e:
                 st.error(f"Error al procesar con IA: {e}")
 
