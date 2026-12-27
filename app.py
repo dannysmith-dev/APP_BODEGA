@@ -424,11 +424,37 @@ elif st.session_state.pagina == "ia":
     st.subheader("🤖 Escáner de Cuaderno (IA)")
     st.write("Toma o sube una foto del cuaderno. La IA leerá las ventas y tú solo confirmas.")
 
-    modo_foto = st.radio("¿Cómo quieres subir la foto?", ["📸 Tomar foto", "📁 Subir de galería"], horizontal=True)
-    if "Tomar" in modo_foto:
-        foto = st.camera_input("Apunta al cuaderno y toma la foto:")
+    if "camara_activa" not in st.session_state:
+        st.session_state.camara_activa = False
+    if "foto_tomada" not in st.session_state:
+        st.session_state.foto_tomada = None
+
+    if not st.session_state.camara_activa:
+        if st.button("📷 Activar cámara para tomar foto", use_container_width=True, type="primary"):
+            st.session_state.camara_activa = True
+            st.session_state.foto_tomada = None
+            st.rerun()
     else:
-        foto = st.file_uploader("Elige la foto de tu galería:", type=["jpg", "jpeg", "png"])
+        if st.button("❌ Apagar cámara", use_container_width=True):
+            st.session_state.camara_activa = False
+            st.rerun()
+
+        captura = st.camera_input("Apunta al cuaderno y toma la foto:")
+        if captura is not None:
+            st.session_state.foto_tomada = captura
+            st.session_state.camara_activa = False
+            st.rerun()
+
+    archivo_galeria = None
+    if not st.session_state.camara_activa:
+        archivo_galeria = st.file_uploader("📁 O elige la foto de tu galería:", type=["jpg", "jpeg", "png"])
+
+    foto = st.session_state.foto_tomada if st.session_state.foto_tomada is not None else archivo_galeria
+
+    if st.session_state.foto_tomada is not None:
+        if st.button("🗑️ Descartar foto y tomar otra", use_container_width=True):
+            st.session_state.foto_tomada = None
+            st.rerun()
 
     if foto is not None:
         img = Image.open(foto)
