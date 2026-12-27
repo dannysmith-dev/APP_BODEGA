@@ -16,6 +16,7 @@ import pandas as pd
 import json
 from PIL import Image
 from google import genai
+from google.genai import types
 from supabase import create_client
 SUPABASE_URL = "https://auusvdssmufwegkvxbzy.supabase.co"
 SUPABASE_KEY = "sb_publishable_czddpYhZYG9gqBK4ho4NHw_Y9AJG91G"
@@ -343,28 +344,29 @@ elif st.session_state.pagina == "fiados":
 
     with st.expander("📜 Ver Estado de Cuenta (Historial)"):
         cliente_ver = st.selectbox("Elegir cliente:", list(mapa_clientes.keys()), key="ver_historial")
-        id_ver = mapa_clientes[cliente_ver]
+        if cliente_ver:
+            id_ver = mapa_clientes[cliente_ver]
 
-        # 1. Qué llevó fiado
-        res_f = supabase.table("ventas").select("fecha, detalle_ventas(cantidad, subtotal, productos(nombre))").eq("cliente_id", id_ver).eq("tipo_venta", "Fiado").order("fecha", desc=True).execute()
-        filas_f = [
-            {"Fecha": v["fecha"][:10], "Producto": d["productos"]["nombre"], "Cant.": d["cantidad"], "S/": d["subtotal"]}
-            for v in res_f.data for d in v["detalle_ventas"]
-        ]
-        st.write("**🛒 Qué llevó (Fiados):**")
-        if filas_f:
-            st.dataframe(pd.DataFrame(filas_f), use_container_width=True, hide_index=True)
-        else:
-            st.info("Sin fiados.")
+            # 1. Qué llevó fiado
+            res_f = supabase.table("ventas").select("fecha, detalle_ventas(cantidad, subtotal, productos(nombre))").eq("cliente_id", id_ver).eq("tipo_venta", "Fiado").order("fecha", desc=True).execute()
+            filas_f = [
+                {"Fecha": v["fecha"][:10], "Producto": d["productos"]["nombre"], "Cant.": d["cantidad"], "S/": d["subtotal"]}
+                for v in res_f.data for d in v["detalle_ventas"]
+            ]
+            st.write("**🛒 Qué llevó (Fiados):**")
+            if filas_f:
+                st.dataframe(pd.DataFrame(filas_f), use_container_width=True, hide_index=True)
+            else:
+                st.info("Sin fiados.")
 
-        # 2. Qué pagó
-        res_a = supabase.table("abonos").select("fecha, monto, metodo_pago").eq("cliente_id", id_ver).order("fecha", desc=True).execute()
-        filas_a = [{"Fecha": a["fecha"][:10], "Abonó (S/)": a["monto"], "Método": a["metodo_pago"]} for a in res_a.data]
-        st.write("**💵 Qué pagó (Abonos):**")
-        if filas_a:
-            st.dataframe(pd.DataFrame(filas_a), use_container_width=True, hide_index=True)
-        else:
-            st.info("Sin abonos.")
+            # 2. Qué pagó
+            res_a = supabase.table("abonos").select("fecha, monto, metodo_pago").eq("cliente_id", id_ver).order("fecha", desc=True).execute()
+            filas_a = [{"Fecha": a["fecha"][:10], "Abonó (S/)": a["monto"], "Método": a["metodo_pago"]} for a in res_a.data]
+            st.write("**💵 Qué pagó (Abonos):**")
+            if filas_a:
+                st.dataframe(pd.DataFrame(filas_a), use_container_width=True, hide_index=True)
+            else:
+                st.info("Sin abonos.")
     st.divider()
 elif st.session_state.pagina == "otros":
     st.subheader("⚠️ Registro de Pérdidas")
@@ -421,100 +423,146 @@ elif st.session_state.pagina == "otros":
         } for x in r_res])
         st.dataframe(df_r, use_container_width=True, hide_index=True)  
 elif st.session_state.pagina == "ia":
-    st.subheader("🤖 Escáner de Cuaderno (IA)")
-    st.write("Toma o sube una foto del cuaderno. La IA leerá las ventas y tú solo confirmas.")
+    st.subheader("🤖 Asistente IA (Voz o Foto)")
+    st.write("Dicta las ventas por voz o sube una foto del cuaderno. Luego revisas y guardas.")
 
-    if "camara_activa" not in st.session_state:
-        st.session_state.camara_activa = False
-    if "foto_tomada" not in st.session_state:
-        st.session_state.foto_tomada = None
+    tab_voz, tab_foto = st.tabs(["🎤 Dictar por voz", "📸 Foto del cuaderno"])
 
-    if not st.session_state.camara_activa:
-        if st.button("📷 Activar cámara para tomar foto", use_container_width=True, type="primary"):
-            st.session_state.camara_activa = True
-            st.session_state.foto_tomada = None
-            st.rerun()
-    else:
-        if st.button("❌ Apagar cámara", use_container_width=True):
+    contenido_ia = None
+
+    # --- PESTAÑA 1: AUDIO ---
+    with tab_voz:
+        audio_voz = st.audio_input("Toca el micrófono y dicta (ej: 'María Lanas, 2 soles de huevo fiado, 3 soles de arroz fiado'):")
+        if audio_voz is not None:
+            if st.button("✨ Procesar audio con IA", use_container_width=True, type="primary"):
+                contenido_ia = types.Part.from_bytes(data=audio_voz.getvalue(), mime_type="audio/wav")
+
+    # --- PESTAÑA 2: FOTO ---
+    with tab_foto:
+        if "camara_activa" not in st.session_state:
             st.session_state.camara_activa = False
-            st.rerun()
-
-        captura = st.camera_input("Apunta al cuaderno y toma la foto:")
-        if captura is not None:
-            st.session_state.foto_tomada = captura
-            st.session_state.camara_activa = False
-            st.rerun()
-
-    archivo_galeria = None
-    if not st.session_state.camara_activa:
-        archivo_galeria = st.file_uploader("📁 O elige la foto de tu galería:", type=["jpg", "jpeg", "png"])
-
-    foto = st.session_state.foto_tomada if st.session_state.foto_tomada is not None else archivo_galeria
-
-    if st.session_state.foto_tomada is not None:
-        if st.button("🗑️ Descartar foto y tomar otra", use_container_width=True):
+        if "foto_tomada" not in st.session_state:
             st.session_state.foto_tomada = None
-            st.rerun()
 
-    if foto is not None:
-        img = Image.open(foto)
-        st.image(img, use_container_width=True)
+        if not st.session_state.camara_activa:
+            if st.button("📷 Activar cámara", use_container_width=True):
+                st.session_state.camara_activa = True
+                st.session_state.foto_tomada = None
+                st.rerun()
+        else:
+            if st.button("❌ Apagar cámara", use_container_width=True):
+                st.session_state.camara_activa = False
+                st.rerun()
+            captura = st.camera_input("Apunta al cuaderno y toma la foto:")
+            if captura is not None:
+                st.session_state.foto_tomada = captura
+                st.session_state.camara_activa = False
+                st.rerun()
 
-        if st.button("🔍 Leer cuaderno con IA", use_container_width=True):
-            with st.spinner("Leyendo la letra del cuaderno..."):
-                try:
-                    clientes_ia = supabase.table("clientes").select("id, alias").execute().data
-                    lista_prods = [p["nombre"] for p in respuesta.data]
-                    lista_clis = [c["alias"] for c in clientes_ia]
+        archivo_galeria = None
+        if not st.session_state.camara_activa:
+            archivo_galeria = st.file_uploader("📁 O elige de tu galería:", type=["jpg", "jpeg", "png"])
 
-                    prompt = f"""
-                    Eres el asistente de una bodega en Perú. Lee las ventas o fiados escritos a mano en esta foto.
-                    Productos de la bodega: {lista_prods}
-                    Clientes registrados: {lista_clis}
+        foto = st.session_state.foto_tomada if st.session_state.foto_tomada is not None else archivo_galeria
 
-                    Devuelve SOLO un JSON válido (sin texto extra ni comillas invertidas) con una lista de objetos:
-                    [
-                      {{
-                        "producto": "nombre más parecido de la lista de productos",
-                        "total": 5.00,
-                        "tipo_venta": "Contado" o "Fiado",
-                        "cliente": "nombre más parecido de la lista de clientes o Ninguno",
-                        "metodo_pago": "Efectivo", "Yape", "Plin" o "Pendiente"
-                      }}
-                    ]
-                    Si es Fiado, metodo_pago debe ser "Pendiente". Si no dice cliente, pon "Ninguno".
-                    """
+        if foto is not None:
+            img = Image.open(foto)
+            st.image(img, use_container_width=True)
+            if st.button("🔍 Leer cuaderno con IA", use_container_width=True, type="primary"):
+                contenido_ia = img
 
-                    client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-                    res = client.models.generate_content(model="gemini-3.5-flash-lite", contents=[prompt, img])
-                    texto = res.text.strip().replace("```json", "").replace("```", "").strip()
-                    st.session_state["ventas_ia"] = json.loads(texto)
-                except Exception as e:
-                    st.error(f"Error al leer la foto: {e}")
+    # --- PROCESAMIENTO CON GEMINI (SIRVE PARA AUDIO Y FOTO) ---
+    if contenido_ia is not None:
+        with st.spinner("Analizando con IA..."):
+            try:
+                clientes_ia = supabase.table("clientes").select("id, alias").execute().data
+                prods_ia = supabase.table("productos").select("id, nombre").execute().data
+                lista_prods = [p["nombre"] for p in prods_ia]
+                lista_clis = [c["alias"] for c in clientes_ia]
 
+                prompt = f"""
+                Eres el asistente de una bodega en Perú. Extrae las ventas o fiados de este audio o imagen.
+                Productos registrados: {lista_prods}
+                Clientes registrados: {lista_clis}
+
+                Reglas:
+                - Si mencionan un producto o cliente parecido a las listas, usa el nombre exacto de la lista.
+                - Si mencionan un producto o cliente NUEVO, escríbelo limpio con la primera letra en mayúscula (ej: "Huevo", "María Lanas").
+                - Si dictan varios productos seguidos para la misma persona, repite el nombre del cliente en cada fila.
+                - Si dice "cosas" o no especifica producto, pon "Varios".
+                - Si es Fiado, metodo_pago debe ser "Pendiente". Si no dice cliente, pon "Ninguno".
+
+                Devuelve SOLO un JSON válido (sin texto extra ni comillas invertidas) con una lista de objetos:
+                [
+                  {{
+                    "producto": "Nombre del producto",
+                    "total": 5.00,
+                    "tipo_venta": "Contado" o "Fiado",
+                    "cliente": "Nombre del cliente o Ninguno",
+                    "metodo_pago": "Efectivo", "Yape", "Plin" o "Pendiente"
+                  }}
+                ]
+                """
+
+                client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+                res = client.models.generate_content(model="gemini-3.5-flash-lite", contents=[prompt, contenido_ia])
+                texto = res.text.strip().replace("```json", "").replace("```", "").strip()
+                st.session_state["ventas_ia"] = json.loads(texto)
+            except Exception as e:
+                st.error(f"Error al procesar con IA: {e}")
+
+    # --- TABLA EDITABLE Y GUARDADO AUTOMÁTICO (OPCIÓN B) ---
     if "ventas_ia" in st.session_state and st.session_state["ventas_ia"]:
         st.write("### ✏️ Revisa y corrige si hace falta:")
         df_edit = st.data_editor(pd.DataFrame(st.session_state["ventas_ia"]), use_container_width=True, num_rows="dynamic")
 
         if st.button("✅ Confirmar y Guardar en la Bodega", type="primary", use_container_width=True):
-            prods_map = {p["nombre"].lower(): p for p in respuesta.data}
-            clis_data = supabase.table("clientes").select("id, alias").execute().data
-            clis_map = {c["alias"].lower(): c["id"] for c in clis_data}
-            guardadas = 0
+            prods_actuales = supabase.table("productos").select("*").execute().data
+            prods_map = {p["nombre"].strip().lower(): p for p in prods_actuales}
 
+            clis_actuales = supabase.table("clientes").select("id, alias").execute().data
+            clis_map = {c["alias"].strip().lower(): c["id"] for c in clis_actuales}
+
+            guardadas = 0
             for _, fila in df_edit.iterrows():
-                prod_nom = str(fila.get("producto", "")).strip().lower()
-                prod = prods_map.get(prod_nom)
-                if not prod:
-                    st.warning(f"⚠️ No encontré el producto '{fila.get('producto')}' en tu inventario. Se omitió.")
-                    continue
+                prod_raw = str(fila.get("producto", "Varios")).strip()
+                if not prod_raw or prod_raw.lower() == "nan":
+                    prod_raw = "Varios"
+                prod_key = prod_raw.lower()
 
                 total = float(fila.get("total", 0))
+                if total <= 0:
+                    continue
+
+                # 1. Crear producto automáticamente si no existe (Opción B)
+                prod = prods_map.get(prod_key)
+                if not prod:
+                    nuevo_p = supabase.table("productos").insert({
+                        "nombre": prod_raw.capitalize(),
+                        "precio_venta": total,
+                        "stock": 0
+                    }).execute().data[0]
+                    prods_map[prod_key] = nuevo_p
+                    prod = nuevo_p
+
+                # 2. Crear cliente automáticamente si es nuevo y no es "Ninguno"
                 tipo_v = str(fila.get("tipo_venta", "Contado")).strip()
-                cli_nom = str(fila.get("cliente", "Ninguno")).strip().lower()
-                cli_id = clis_map.get(cli_nom)
+                cli_raw = str(fila.get("cliente", "Ninguno")).strip()
+                cli_key = cli_raw.lower()
+
+                cli_id = None
+                if cli_key not in ["ninguno", "", "nan", "none"]:
+                    cli_id = clis_map.get(cli_key)
+                    if not cli_id:
+                        nuevo_c = supabase.table("clientes").insert({
+                            "alias": cli_raw.title()
+                        }).execute().data[0]
+                        clis_map[cli_key] = nuevo_c["id"]
+                        cli_id = nuevo_c["id"]
+
                 metodo = "Pendiente" if tipo_v == "Fiado" else str(fila.get("metodo_pago", "Efectivo")).strip()
 
+                # 3. Guardar venta y detalle
                 res_v = supabase.table("ventas").insert({
                     "cliente_id": cli_id,
                     "tipo_venta": tipo_v,
@@ -536,4 +584,6 @@ elif st.session_state.pagina == "ia":
 
             st.success(f"🎉 ¡Se guardaron {guardadas} ventas automáticamente!")
             del st.session_state["ventas_ia"]
+            st.rerun()
+
 
