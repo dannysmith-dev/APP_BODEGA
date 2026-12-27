@@ -115,6 +115,25 @@ if st.session_state.pagina == "cuentas":
         st.dataframe(df_ing, use_container_width=True, hide_index=True)
     else:
         st.info("Aún no hay ingresos al contado registrados.")
+    st.divider()
+    with st.expander("🗑️ Borrar una venta por error"):
+        ultimas_v = supabase.table("ventas").select("id, total, tipo_venta, clientes(alias)").order("id", desc=True).limit(15).execute().data
+        if ultimas_v:
+            opciones_borrar = {}
+            for v in ultimas_v:
+                nom_cli = v["clientes"]["alias"] if v.get("clientes") else "Sin cliente"
+                etiqueta = f"#{v['id']} | {nom_cli} | S/ {float(v['total']):.2f} ({v['tipo_venta']})"
+                opciones_borrar[etiqueta] = v["id"]
+
+            venta_sel = st.selectbox("Elige la venta que quieres eliminar:", list(opciones_borrar.keys()))
+            if st.button("🗑️ Eliminar venta seleccionada", type="primary", use_container_width=True):
+                id_borrar = opciones_borrar[venta_sel]
+                supabase.table("detalle_ventas").delete().eq("venta_id", id_borrar).execute()
+                supabase.table("ventas").delete().eq("id", id_borrar).execute()
+                st.success("✅ Venta eliminada correctamente.")
+                st.rerun()
+        else:
+            st.info("No hay ventas registradas para borrar.")            
 try:
     cfg_res = supabase.table("configuracion").select("valor").eq("clave", "nombre_bodega").execute().data
     NOMBRE_BODEGA = cfg_res[0]["valor"] if cfg_res else st.secrets.get("NOMBRE_BODEGA", "Bodega Marda")
