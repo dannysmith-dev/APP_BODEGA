@@ -106,14 +106,16 @@ if st.session_state.pagina == "cuentas":
     c1.metric("💵 Plata que entró", f"S/ {contado + abonado:.2f}")
     c2.metric("📒 Fiados en la calle", f"S/ {max(0, fiado - abonado):.2f}")
     c3.metric("📈 Total vendido", f"S/ {contado + fiado:.2f}")
-    ret_res = supabase.table("retiros").select("fecha, monto").execute().data
-    hace_7_dias = (datetime.now(timezone(timedelta(hours=-5))) - timedelta(days=7)).strftime("%Y-%m-%d")
-    retiros_semana = sum(float(r["monto"] or 0) for r in ret_res if r.get("fecha") and r["fecha"][:10] >= hace_7_dias)
-    retiros_total = sum(float(r["monto"] or 0) for r in ret_res)
+    # --- TARJETA DE GASTOS, PROVEEDORES Y SALDO ---
+    ret_res = supabase.table("retiros").select("fecha, tipo, monto").execute().data
+    pagos_prov = sum(float(r["monto"] or 0) for r in ret_res if r.get("tipo") == "Pago a Proveedor")
+    retiros_pers = sum(float(r["monto"] or 0) for r in ret_res if r.get("tipo") != "Pago a Proveedor")
+    saldo_caja_app = (contado + abonado) - pagos_prov - retiros_pers
 
-    r1, r2 = st.columns(2)
-    r1.metric("💸 Retiros (Últimos 7 días)", f"S/ {retiros_semana:.2f}")
-    r2.metric("🧾 Retiros (Total acumulado)", f"S/ {retiros_total:.2f}")
+    r1, r2, r3 = st.columns(3)
+    r1.metric("🚚 Pagado a Proveedores", f"S/ {pagos_prov:.2f}")
+    r2.metric("💸 Retiros Personales", f"S/ {retiros_pers:.2f}")
+    r3.metric("💰 Saldo Neto (App)", f"S/ {saldo_caja_app:.2f}")
     st.divider()
     st.subheader("🧾 Últimos ingresos (Contado)")
     ing_res = supabase.table("ventas").select("fecha, total, metodo_pago, clientes(alias)").eq("tipo_venta", "Contado").order("fecha", desc=True).limit(30).execute().data
@@ -498,12 +500,17 @@ elif st.session_state.pagina == "otros":
     st.divider()
     st.subheader("🏠 Registrar Retiro (Casa / Dueña)")
 
+    tipo_retiro = st.selectbox("¿Qué retira?", ["Dinero", "Pago a Proveedor", "Mercaderia"])
     with st.form("form_retiro"):
-        tipo_retiro = st.selectbox("¿Qué retira?", ["Dinero", "Pago a Proveedor", "Mercaderia"])
-        monto_retiro = st.number_input("Monto en S/ (si es Dinero):", min_value=0.0, step=1.0)
-        prod_retiro = st.selectbox("Producto (si es Producto):", list(opciones_productos.keys()))
-        cant_retiro = st.number_input("Cantidad (si es Producto):", min_value=0.0, value=1.0, step=0.5)
-        nota_retiro = st.text_input("Nota (ej. Almuerzo de la casa):")
+        if tipo_retiro in ["Dinero", "Pago a Proveedor"]:
+            monto_retiro = st.number_input("Monto en S/:", min_value=0.0, step=1.0)
+            prod_retiro = None
+            cant_retiro = 0.0
+        else:
+            monto_retiro = 0.0
+            prod_retiro = st.selectbox("Producto:", list(opciones_productos.keys()))
+            cant_retiro = st.number_input("Cantidad:", min_value=0.0, value=1.0, step=0.5)
+        nota_retiro = st.text_input("Nota (ej. Proveedor Gloria o Almuerzo):")
         btn_retiro = st.form_submit_button("Guardar Retiro")
 
     if btn_retiro:
