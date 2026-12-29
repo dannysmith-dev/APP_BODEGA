@@ -400,7 +400,8 @@ elif st.session_state.pagina == "fiados":
         else:
             deudas["Deuda (S/)"] = deudas["Fiado"]
             
-        deudas_activas = deudas[deudas["Deuda (S/)"] > 0][["Cliente", "Deuda (S/)"]]
+        deudas_activas = deudas[deudas["Deuda (S/)"] > 0][["Cliente", "Deuda (S/)"]].sort_values(by="Deuda (S/)", ascending=False)
+        st.write(f"**👥 Clientes con deuda activa: {len(deudas_activas)}**")
         st.dataframe(deudas_activas, use_container_width=True, hide_index=True)
     else:
         st.info("🎉 No hay deudas pendientes.")
