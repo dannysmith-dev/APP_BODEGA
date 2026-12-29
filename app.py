@@ -22,6 +22,15 @@ from datetime import datetime, timedelta, timezone
 
 def ahora_peru():
     return datetime.now(timezone(timedelta(hours=-5))).isoformat()
+
+def fecha_peru(fecha_str):
+    if not fecha_str:
+        return ""
+    dt = datetime.fromisoformat(str(fecha_str).replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        return str(fecha_str)[:10]
+    return dt.astimezone(timezone(timedelta(hours=-5))).strftime("%Y-%m-%d")
+
 SUPABASE_URL = "https://auusvdssmufwegkvxbzy.supabase.co"
 SUPABASE_KEY = "sb_publishable_czddpYhZYG9gqBK4ho4NHw_Y9AJG91G"
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
@@ -121,7 +130,7 @@ if st.session_state.pagina == "cuentas":
     ing_res = supabase.table("ventas").select("fecha, total, metodo_pago, clientes(alias)").eq("tipo_venta", "Contado").order("fecha", desc=True).limit(30).execute().data
     if ing_res:
         df_ing = pd.DataFrame([{
-            "Fecha": x["fecha"][:10],
+            "Fecha": fecha_peru(x["fecha"]),
             "Quién pagó": x["clientes"]["alias"] if x.get("clientes") else "Cliente de paso",
             "Método": x["metodo_pago"],
             "Monto": f"S/ {x['total']:.2f}"
