@@ -499,7 +499,7 @@ elif st.session_state.pagina == "otros":
     st.subheader("🏠 Registrar Retiro (Casa / Dueña)")
 
     with st.form("form_retiro"):
-        tipo_retiro = st.selectbox("¿Qué retira?", ["Dinero", "Mercaderia"])
+        tipo_retiro = st.selectbox("¿Qué retira?", ["Dinero", "Pago a Proveedor", "Mercaderia"])
         monto_retiro = st.number_input("Monto en S/ (si es Dinero):", min_value=0.0, step=1.0)
         prod_retiro = st.selectbox("Producto (si es Producto):", list(opciones_productos.keys()))
         cant_retiro = st.number_input("Cantidad (si es Producto):", min_value=0.0, value=1.0, step=0.5)
@@ -510,9 +510,9 @@ elif st.session_state.pagina == "otros":
         datos = {
             "fecha": ahora_peru(),
             "tipo": tipo_retiro,
-            "producto_id": None if tipo_retiro == "Dinero" else opciones_productos[prod_retiro]["id"],
-            "cantidad": None if tipo_retiro == "Dinero" else cant_retiro,
-            "monto": monto_retiro if tipo_retiro == "Dinero" else (cant_retiro * opciones_productos[prod_retiro]["precio_venta"]),
+            "producto_id": None if tipo_retiro in ["Dinero", "Pago a Proveedor"] else opciones_productos[prod_retiro]["id"],
+            "cantidad": None if tipo_retiro in ["Dinero", "Pago a Proveedor"] else cant_retiro,
+            "monto": monto_retiro if tipo_retiro in ["Dinero", "Pago a Proveedor"] else (cant_retiro * opciones_productos[prod_retiro]["precio_venta"]),
             "nota": nota_retiro,
         }
         supabase.table("retiros").insert(datos).execute()
@@ -522,7 +522,7 @@ elif st.session_state.pagina == "otros":
     if r_res:
         df_r = pd.DataFrame([{
             "Fecha": x["fecha"][:10], "Tipo": x["tipo"],
-            "Detalle": f"S/ {x['monto']}" if x["tipo"] == "Dinero" else f"{x['cantidad']}x {x['productos']['nombre'] if x['productos'] else ''}",
+           "Detalle": f"S/ {x['monto']}" if x["tipo"] in ["Dinero", "Pago a Proveedor"] else f"{x['cantidad']}x {x['productos']['nombre'] if x['productos'] else ''}",
             "Nota": x["nota"]
         } for x in r_res])
         st.dataframe(df_r, use_container_width=True, hide_index=True)  
