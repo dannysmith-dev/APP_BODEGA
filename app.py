@@ -16,7 +16,7 @@ import pandas as pd
 import json
 from PIL import Image
 from google import genai
-from google.genai import types
+from google.genai import types  # pyright: ignore[reportMissingImports]
 from supabase import create_client
 from datetime import datetime, timedelta, timezone
 
