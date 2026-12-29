@@ -18,6 +18,10 @@ from PIL import Image
 from google import genai
 from google.genai import types
 from supabase import create_client
+from datetime import datetime, timedelta, timezone
+
+def ahora_peru():
+    return datetime.now(timezone(timedelta(hours=-5))).isoformat()
 SUPABASE_URL = "https://auusvdssmufwegkvxbzy.supabase.co"
 SUPABASE_KEY = "sb_publishable_czddpYhZYG9gqBK4ho4NHw_Y9AJG91G"
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
@@ -102,6 +106,14 @@ if st.session_state.pagina == "cuentas":
     c1.metric("💵 Plata que entró", f"S/ {contado + abonado:.2f}")
     c2.metric("📒 Fiados en la calle", f"S/ {max(0, fiado - abonado):.2f}")
     c3.metric("📈 Total vendido", f"S/ {contado + fiado:.2f}")
+    ret_res = supabase.table("retiros").select("fecha, monto").execute().data
+    hace_7_dias = (datetime.now(timezone(timedelta(hours=-5))) - timedelta(days=7)).strftime("%Y-%m-%d")
+    retiros_semana = sum(float(r["monto"] or 0) for r in ret_res if r.get("fecha") and r["fecha"][:10] >= hace_7_dias)
+    retiros_total = sum(float(r["monto"] or 0) for r in ret_res)
+
+    r1, r2 = st.columns(2)
+    r1.metric("💸 Retiros (Últimos 7 días)", f"S/ {retiros_semana:.2f}")
+    r2.metric("🧾 Retiros (Total acumulado)", f"S/ {retiros_total:.2f}")
     st.divider()
     st.subheader("🧾 Últimos ingresos (Contado)")
     ing_res = supabase.table("ventas").select("fecha, total, metodo_pago, clientes(alias)").eq("tipo_venta", "Contado").order("fecha", desc=True).limit(30).execute().data
@@ -238,6 +250,57 @@ if st.session_state.pagina == "inv":
 st.divider()
 if st.session_state.pagina == "vender":
     st.subheader("➕ Registrar Venta por Producto")
+    with st.expander("⚡ Venta Rápida (Sin detalle de productos)", expanded=True):
+        monto_rapido = st.number_input("Monto total vendido (S/):", min_value=0.10, step=0.50, value=1.00, key="vr_monto")
+        tipo_rapido = st.radio("Tipo de venta:", ["Contado", "Fiado"], horizontal=True, key="vr_tipo")
+
+        cli_id_rapido = None
+        metodo_rapido = "Pendiente"
+
+        clis_vr = supabase.table("clientes").select("id, alias").order("alias").execute().data
+        mapa_clis_vr = {c["alias"]: c["id"] for c in clis_vr}
+
+        if tipo_rapido == "Fiado":
+            if mapa_clis_vr:
+                cli_sel_vr = st.selectbox("¿A quién se le fía?:", list(mapa_clis_vr.keys()), key="vr_cli")
+                cli_id_rapido = mapa_clis_vr[cli_sel_vr]
+            else:
+                st.warning("Primero registra un cliente en Fiados.")
+        else:
+            metodo_rapido = st.selectbox("Método de pago:", ["Efectivo", "Yape", "Plin"], key="vr_met")
+
+        if st.button("⚡ Guardar Venta Rápida", type="primary", use_container_width=True):
+            if tipo_rapido == "Fiado" and cli_id_rapido is None:
+                st.error("Debes elegir un cliente para fiar.")
+            else:
+                # Buscar o crear producto "Varios"
+                p_varios = supabase.table("productos").select("*").ilike("nombre", "Varios").execute().data
+                if p_varios:
+                    prod_v = p_varios[0]
+                else:
+                    prod_v = supabase.table("productos").insert({
+                        "nombre": "Varios", "precio_venta": 1.00, "stock": 9999
+                    }).execute().data[0]
+
+                res_vr = supabase.table("ventas").insert({
+                    "fecha": ahora_peru(),
+                    "cliente_id": cli_id_rapido,
+                    "tipo_venta": tipo_rapido,
+                    "metodo_pago": metodo_rapido,
+                    "pagado": (tipo_rapido == "Contado"),
+                    "total": monto_rapido
+                }).execute()
+
+                supabase.table("detalle_ventas").insert({
+                    "venta_id": res_vr.data[0]["id"],
+                    "producto_id": prod_v["id"],
+                    "cantidad": 1,
+                    "precio_unitario": monto_rapido,
+                    "subtotal": monto_rapido
+                }).execute()
+
+                st.success(f"✅ ¡Venta rápida de S/ {monto_rapido:.2f} guardada!")
+                st.rerun()
 
     res_clientes = supabase.table("clientes").select("id, alias").execute()
     opciones_clientes = {"Ninguno (Contado)": None}
@@ -288,6 +351,7 @@ if st.session_state.pagina == "vender":
         pagado = True if tipo_venta == "Contado" else False
 
         res_venta = supabase.table("ventas").insert({
+            "fecha": ahora_peru(),
             "cliente_id": cliente_id,
             "tipo_venta": tipo_venta,
             "metodo_pago": metodo_pago,
@@ -354,6 +418,7 @@ elif st.session_state.pagina == "fiados":
 
     if btn_cobrar:
         supabase.table("abonos").insert({
+            "fecha": ahora_peru(),
             "cliente_id": mapa_clientes[cliente_pagar],
             "monto": monto_abono,
             "metodo_pago": metodo_cobro
@@ -387,6 +452,23 @@ elif st.session_state.pagina == "fiados":
             else:
                 st.info("Sin abonos.")
     st.divider()
+    with st.expander("🗑️ Borrar un abono por error"):
+        ultimos_ab = supabase.table("abonos").select("id, fecha, monto, clientes(alias)").order("id", desc=True).limit(15).execute().data
+        if ultimos_ab:
+            opciones_ab = {}
+            for a in ultimos_ab:
+                nom_c = a["clientes"]["alias"] if a.get("clientes") else "Sin cliente"
+                fec = a["fecha"][:10] if a.get("fecha") else ""
+                etiqueta = f"#{a['id']} | {fec} | {nom_c} | S/ {float(a['monto']):.2f}"
+                opciones_ab[etiqueta] = a["id"]
+
+            ab_sel = st.selectbox("Elige el abono duplicado o erróneo:", list(opciones_ab.keys()))
+            if st.button("🗑️ Eliminar abono seleccionado", type="primary", use_container_width=True):
+                supabase.table("abonos").delete().eq("id", opciones_ab[ab_sel]).execute()
+                st.success("✅ Abono eliminado correctamente.")
+                st.rerun()
+        else:
+            st.info("No hay abonos registrados para borrar.")
 elif st.session_state.pagina == "otros":
     st.subheader("⚠️ Registro de Pérdidas")
 
@@ -399,6 +481,7 @@ elif st.session_state.pagina == "otros":
 
     if btn_perdida:
         supabase.table("perdida").insert({
+            "fecha": ahora_peru(),
             "producto_id": opciones_productos[prod_perdida]["id"],
             "cantidad": cant_perdida,
             "causa": causa_perdida,
@@ -424,11 +507,12 @@ elif st.session_state.pagina == "otros":
 
     if btn_retiro:
         datos = {
+            "fecha": ahora_peru(),
             "tipo": tipo_retiro,
             "producto_id": None if tipo_retiro == "Dinero" else opciones_productos[prod_retiro]["id"],
             "cantidad": None if tipo_retiro == "Dinero" else cant_retiro,
             "monto": monto_retiro if tipo_retiro == "Dinero" else (cant_retiro * opciones_productos[prod_retiro]["precio_venta"]),
-            "nota": nota_retiro
+            "nota": nota_retiro,
         }
         supabase.table("retiros").insert(datos).execute()
         st.rerun()
@@ -545,7 +629,6 @@ elif st.session_state.pagina == "ia":
             except Exception as e:
                 st.error(f"Error al procesar con IA: {e}")
 
-    # --- TABLA EDITABLE Y GUARDADO AUTOMÁTICO (OPCIÓN B) ---
     if "ventas_ia" in st.session_state and st.session_state["ventas_ia"]:
         st.write("### ✏️ Revisa y corrige si hace falta:")
         df_edit = st.data_editor(pd.DataFrame(st.session_state["ventas_ia"]), use_container_width=True, num_rows="dynamic")
@@ -568,7 +651,7 @@ elif st.session_state.pagina == "ia":
                 if total <= 0:
                     continue
 
-                # 1. Crear producto automáticamente si no existe (Opción B)
+                
                 prod = prods_map.get(prod_key)
                 if not prod:
                     nuevo_p = supabase.table("productos").insert({
@@ -579,7 +662,7 @@ elif st.session_state.pagina == "ia":
                     prods_map[prod_key] = nuevo_p
                     prod = nuevo_p
 
-                # 2. Crear cliente automáticamente si es nuevo y no es "Ninguno"
+                
                 tipo_v = str(fila.get("tipo_venta", "Contado")).strip()
                 cli_raw = str(fila.get("cliente", "Ninguno")).strip()
                 cli_key = cli_raw.lower()
@@ -596,8 +679,9 @@ elif st.session_state.pagina == "ia":
 
                 metodo = "Pendiente" if tipo_v == "Fiado" else str(fila.get("metodo_pago", "Efectivo")).strip()
 
-                # 3. Guardar venta y detalle
+                
                 res_v = supabase.table("ventas").insert({
+                    "fecha": ahora_peru(),
                     "cliente_id": cli_id,
                     "tipo_venta": tipo_v,
                     "metodo_pago": metodo,
